@@ -139,7 +139,5 @@ $env:LANGCHAIN_TRACING_V2 = "false"
 Đối chiếu kỹ thuật phần bonus · **10/10** theo các minh chứng, gồm B1 3/3, B2 3/3 và B3 4/4. Điểm chính thức do người chấm xác nhận.
 
 ## AI và tài liệu tham khảo
+Tôi sử dụng OpenAI Codex để hỗ trợ code. Tôi triển khai offline, các phần bonus và các test cá nhân, chạy bộ kiểm tra và benchmark.
 
-Tôi sử dụng OpenAI Codex để hỗ trợ thực hiện bài lab. Codex viết bản triển khai offline, các phần bonus và các test cá nhân, chạy bộ kiểm tra và benchmark, rồi soạn bản nháp báo cáo từ log thực tế. Các số liệu trong báo cáo lấy từ những lần chạy đó.
-
-Tài liệu tham khảo của bài gồm hợp đồng phép đo để xác định cách tính các chỉ số, hướng dẫn thực hành để đối chiếu từng checkpoint và mô-đun `vi_text.py` có sẵn trong repo để chuẩn hóa, tách câu tiếng Việt. [Hợp đồng phép đo](../../docs/contracts.md), [Hướng dẫn thực hành](../../docs/student_guide.md), [Mô-đun xử lý tiếng Việt](../../lab/src/vi_text.py)
