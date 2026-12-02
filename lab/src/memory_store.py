@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from config import DEFAULT_CONFIDENCE_THRESHOLD
 from vi_text import normalize_text, split_sentences
 
 PROFILE_FIELDS = {
@@ -80,6 +83,8 @@ _FIELD_NEGATION = re.compile(
     r"[^,;:]*$", re.I,
 )
 _BAD_START = re.compile(r"^(?:con\s+gì|gì|đâu|ai|đó|đây|kia|sao|không|chưa|và|hoặc)(?:\b|$)", re.I)
+_UNCERTAINTY = re.compile(r"\b(?:có\s+lẽ|hình\s+như|không\s+chắc|chưa\s+chắc|nghe\s+nói)\b", re.I)
+_JOKE = re.compile(r"\b(?:chỉ\s+là\s+(?:câu\s+)?đùa|nói\s+đùa)\b", re.I)
 _TRAVEL_PURPOSE = re.compile(r"\bđể\s+(?:đi\s+)?(?:họp|công\s+tác|du\s+lịch|tham\s+dự)\b", re.I)
 _PREFERENCE_CUE = re.compile(r"\b(?:ngắn|gọn|bullet|chi\s+tiết|dễ\s+hiểu|cấu\s+trúc|ví\s+dụ|dài)\b", re.I)
 _RECALL_FIELDS = {
@@ -99,7 +104,9 @@ _RECALL_CUE = re.compile(
     r"\?|\b(?:nhắc\s+lại|nhớ\s+lại|tóm\s+tắt|kể\s+lại|cho\s+biết|"
     r"gì\s+nhỉ|ở\s+đâu|là\s+gì|nuôi\s+con\s+gì)\b", re.I,
 )
-_MARKDOWN_FACT = re.compile(r"^- (\w+): (.+)$", re.M)
+_MARKDOWN_FACT = re.compile(r"^- (\w+): ([^\r\n]+)\r?$", re.M)
+_VERIFIED_DATE = re.compile(r"^<!-- verified: (\w+) ([\d-]+) -->\r?$", re.M)
+_DECAY_FIELDS = {"location", "profession"}
 _NOTE_PREFIX = "- Ghi chú: "
 _RESERVED_DIRECTORIES = {
     "con", "prn", "aux", "nul",
@@ -185,25 +192,32 @@ def _fact_value(key: str, sentence: str, start: int) -> str:
     return value
 
 
-def extract_profile_updates(message: str) -> dict[str, str]:
-    """Recognize affirmative profile statements and prefer later corrections."""
-    updates = {}
+def profile_candidates(message: str) -> Iterator[tuple[str, str, float]]:
+    """Yield candidate facts and confidence before filtering by the write threshold."""
     for sentence in split_sentences(message):
         if _QUESTION_END.search(sentence) or _RECALL_REQUEST.match(sentence):
             continue
         for key, pattern in _FIELD_RE.items():
             for match in pattern.finditer(sentence):
-                if _FIELD_NEGATION.search(sentence[:match.start()]):
+                before = sentence[:match.start()]
+                if _FIELD_NEGATION.search(_UNCERTAINTY.sub("", before)):
                     continue
                 after = sentence[match.end():]
-                if re.search(r"\b(?:chỉ\s+là\s+(?:câu\s+)?đùa|nói\s+đùa)\b", after, re.I):
+                if _JOKE.search(after):
                     continue
                 if key == "location" and _TRAVEL_PURPOSE.search(after):
                     continue
                 value = _fact_value(key, sentence, match.end())
                 if value:
-                    updates[key] = value
-    return updates
+                    yield key, value, 0.4 if _UNCERTAINTY.search(sentence) else 1.0
+
+
+def extract_profile_updates(message: str) -> dict[str, str]:
+    """Recognize affirmative profile statements and prefer later corrections."""
+    return {
+        key: value for key, value, confidence in profile_candidates(message)
+        if confidence >= DEFAULT_CONFIDENCE_THRESHOLD
+    }
 
 
 def profile_facts(text: str) -> dict[str, str]:
@@ -214,13 +228,53 @@ def merge_profile(text: str, updates: dict[str, str]) -> str:
     """Refresh known fields while retaining other Markdown in an existing profile."""
     lines = []
     for line in text.splitlines():
-        match = _MARKDOWN_FACT.fullmatch(line)
+        match = _MARKDOWN_FACT.fullmatch(line) or _VERIFIED_DATE.fullmatch(line)
         if match is None or match[1] not in updates:
             lines.append(line)
     if not lines:
         lines = ["# User", ""]
     lines.extend(f"- {key}: {value}" for key, value in updates.items())
     return "\n".join(lines) + "\n"
+
+
+def refresh_profile(text: str, updates: dict[str, str], today: date, decay_days: int) -> str:
+    """Apply accepted facts and expire dated, changeable facts together."""
+    saved = profile_facts(text)
+    changed = {key: value for key, value in updates.items() if saved.get(key) != value}
+    if not decay_days:
+        return merge_profile(text, changed) if changed else text
+
+    verified = {}
+    for key, stamp in _VERIFIED_DATE.findall(text):
+        try:
+            verified[key] = date.fromisoformat(stamp)
+        except ValueError:
+            continue
+    refreshed = {
+        key for key in _DECAY_FIELDS & updates.keys()
+        if key in changed or verified.get(key) != today
+    }
+    # Give legacy facts a full retention period when decay is first enabled.
+    refreshed.update((_DECAY_FIELDS & saved.keys()) - verified.keys())
+    expired = {
+        key for key in _DECAY_FIELDS - updates.keys()
+        if key in verified and (today - verified[key]).days >= decay_days
+    }
+    if not (changed or refreshed or expired):
+        return text
+
+    lines = []
+    for line in text.splitlines():
+        fact = _MARKDOWN_FACT.fullmatch(line)
+        stamp = _VERIFIED_DATE.fullmatch(line)
+        if fact and fact[1] in expired:
+            continue
+        if stamp and stamp[1] in expired | refreshed:
+            continue
+        lines.append(line)
+
+    updated = merge_profile("\n".join(lines), changed)
+    return updated + "".join(f"<!-- verified: {key} {today.isoformat()} -->\n" for key in sorted(refreshed))
 
 
 def history_facts(messages: list[dict[str, str]]) -> dict[str, str]:
@@ -275,21 +329,26 @@ class CompactMemoryManager:
     state: dict[str, dict[str, object]] = field(default_factory=dict)
 
     def append(self, thread_id: str, role: str, content: str) -> None:
-        thread = self.state.setdefault(thread_id, self.context(thread_id))
-        messages = thread["messages"]
+        self.state[thread_id] = self.context_with_message(thread_id, role, content)
+
+    def context_with_message(self, thread_id: str, role: str, content: str) -> dict[str, object]:
+        """Preview a turn without changing history if the caller fails to answer."""
+        thread = dict(self.context(thread_id))
+        messages = [*thread["messages"], {"role": role, "content": content}]
+        thread["messages"] = messages
         summary = thread["summary"]
-        messages.append({"role": role, "content": content})
         keep = max(0, self.keep_messages)
         if len(messages) <= keep:
-            return
+            return thread
         context_tokens = estimate_tokens(summary) + sum(estimate_tokens(item["content"]) for item in messages)
         if context_tokens <= self.threshold_tokens:
-            return
+            return thread
         split = len(messages) - keep
         old_messages = [{"role": "summary", "content": summary}, *messages[:split]]
         thread["summary"] = summarize_messages(old_messages)
         thread["messages"] = messages[split:]
         thread["compactions"] += 1
+        return thread
 
     def context(self, thread_id: str) -> dict[str, object]:
         return self.state.get(thread_id, {"messages": [], "summary": "", "compactions": 0})

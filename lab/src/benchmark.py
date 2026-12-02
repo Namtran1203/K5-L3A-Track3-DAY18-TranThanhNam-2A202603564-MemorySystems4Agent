@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import unicodedata
 from dataclasses import dataclass, replace
@@ -114,5 +115,36 @@ def main() -> None:
         print(format_rows(rows))
 
 
+def live_demo() -> None:
+    """Compare offline and configured live recall using only synthetic data."""
+    config = load_config(Path(__file__).resolve().parents[2])
+    if not config.live_mode:
+        raise SystemExit("Configure an LLM provider and disable LAB_FORCE_OFFLINE to run the live demo.")
+
+    user = "synthetic-demo"
+    learned = "Tôi tên là Hải Yến."
+    question = "Bạn có nhớ mình tên gì không? Hãy trả lời thật ngắn."
+    print(f"Live comparison ({config.model.provider}/{config.model.model_name})")
+    with TemporaryDirectory(prefix="day18-live-") as state_dir:
+        for agent_class in (BaselineAgent, AdvancedAgent):
+            for mode in ("offline", "live"):
+                agent_config = replace(config, state_dir=Path(state_dir) / agent_class.__name__ / mode)
+                agent = agent_class(agent_config, force_offline=mode == "offline")
+                learning = agent.reply(user, "learn", learned)
+                recall = agent.reply(user, "fresh", question)
+                score = recall_points(recall["response"], ["Hải Yến"])
+                estimated = agent.prompt_token_usage("learn") + agent.prompt_token_usage("fresh")
+                reported = [item.get("provider_input_tokens") for item in (learning, recall)]
+                input_tokens = sum(reported) if all(value is not None for value in reported) else "n/a"
+                print(f"{agent_class.__name__} / {recall['mode']}")
+                print(f"  recall={score:.1f}, estimated_prompt_tokens={estimated}, provider_input_tokens={input_tokens}")
+                print(f"  reply={recall['response']!r}")
+
+
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Run the Day18 memory comparison.")
+    parser.add_argument("--live-demo", action="store_true", help="Compare both modes with the configured chat provider.")
+    if parser.parse_args().live_demo:
+        live_demo()
+    else:
+        main()
