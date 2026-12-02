@@ -1,0 +1,13 @@
+Live comparison (custom/qwen2.5-1.5b)
+BaselineAgent / offline
+  recall=0.0, estimated_prompt_tokens=18, provider_input_tokens=n/a
+  reply='Mình chưa có thông tin này.'
+BaselineAgent / live
+  recall=0.0, estimated_prompt_tokens=72, provider_input_tokens=105
+  reply='Chào bạn! Tôi không thể nhớ tên bạn vì tôi không có thông tin cá nhân.'
+AdvancedAgent / offline
+  recall=1.0, estimated_prompt_tokens=30, provider_input_tokens=n/a
+  reply='Tên: Hải Yến'
+AdvancedAgent / live
+  recall=1.0, estimated_prompt_tokens=130, provider_input_tokens=183
+  reply='Chào bạn! Tên bạn là Hải Yến, đúng không?'

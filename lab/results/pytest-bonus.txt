@@ -1,0 +1,8 @@
+....                                                                     [100%]
+=================================== PASSES ====================================
+=========================== short test summary info ===========================
+PASSED lab/tests/student/test_bonus.py::test_confidence_threshold_controls_persistent_writes
+PASSED lab/tests/student/test_bonus.py::test_decay_expires_old_facts_and_refreshes_confirmed_facts
+PASSED lab/tests/student/test_bonus.py::test_live_sends_context_and_only_records_successful_turns[agent_baseline-BaselineAgent-False]
+PASSED lab/tests/student/test_bonus.py::test_live_sends_context_and_only_records_successful_turns[agent_advanced-AdvancedAgent-True]
+4 passed in 0.14s

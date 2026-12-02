@@ -4,7 +4,7 @@
 
 - Họ và tên theo tên repo · Tran Thanh Nam
 - MSSV · 2A202603564
-- Commit code đã chạy · `1334af92e6f5850be55ed9a2b7ffe297e046a3a7`
+- Commit code đã chạy · `818aefcd8b5615351c51b316f41795d3e05f4a64`
 - Môi trường · Windows, Python 3.12.10, pytest 8.4.2, python-dotenv 1.0.1 và tabulate 0.9.0. Cấu hình benchmark dùng ngưỡng 600 token ước lượng và giữ 4 tin gần nhất khi compact.
 - Repo · [K5 Day18 Track3](https://github.com/Namtran1203/K5-L3A-Track3-DAY18-TranThanhNam-2A202603564-MemorySystems4Agent)
 
@@ -59,7 +59,7 @@ Trong Stress, Advanced nén 10 lần và dùng ít hơn 12.461 prompt token, tư
 
 Mô phỏng dùng mẫu câu tiếng Việt nên có thể bỏ sót cách nói mới hoặc nhận nhầm một phát biểu là fact. Summary giới hạn số trích đoạn nên có thể mất chi tiết cũ. So khớp chuỗi cũng có thể cho đủ điểm khi câu trả lời chứa cả fact đúng và sai, vì vậy test correction kiểm tra cả việc loại giá trị cũ và địa danh nhiễu. Số token chỉ là ước lượng ký tự và điểm quality là heuristic của bài.
 
-Năm test cá nhân kiểm tra CRUD trên hai ID phân biệt hoa thường, nhiều lần compact vẫn giữ fact và recent, recall sau khi tạo instance mới, giảm prompt trên thread dài và correction khi hai user dùng cùng tên thread. Lần chạy đầu phát hiện các yêu cầu nhắc lại kết thúc bằng dấu chấm có thể ghi đè tên hoặc thú cưng trong hồ sơ. Bộ trích xuất được sửa để bỏ qua dạng yêu cầu này. Test bổ sung câu “Nhắc lại giúp mình tên và mình nuôi con gì.” để xác nhận hai trường vẫn giữ giá trị đã học. Toàn bộ suite đạt 52 test, gồm 27 autograder, 5 test cá nhân và 20 kiểm tra hạ tầng. Checker xác nhận 39/39 file khóa. [Log core](../../lab/results/pytest-core.txt), [Log test cá nhân](../../lab/results/pytest-student.txt)
+Năm test cá nhân của core kiểm tra CRUD trên hai ID phân biệt hoa thường, nhiều lần compact vẫn giữ fact và recent, recall sau khi tạo instance mới, giảm prompt trên thread dài và correction khi hai user dùng cùng tên thread. Lần chạy đầu phát hiện các yêu cầu nhắc lại kết thúc bằng dấu chấm có thể ghi đè tên hoặc thú cưng trong hồ sơ. Bộ trích xuất được sửa để bỏ qua dạng yêu cầu này. Test bổ sung câu “Nhắc lại giúp mình tên và mình nuôi con gì.” để xác nhận hai trường vẫn giữ giá trị đã học. Toàn bộ suite đạt 56 test, gồm 27 autograder, 9 test cá nhân có cả bonus và 20 kiểm tra hạ tầng. Checker xác nhận 39/39 file khóa. [Log core](../../lab/results/pytest-core.txt), [Log test cá nhân](../../lab/results/pytest-student.txt)
 
 ## Đối chiếu rubric và bonus
 
@@ -76,8 +76,70 @@ Năm test cá nhân kiểm tra CRUD trên hai ID phân biệt hoa thường, nhi
 | C9 | 5 | Bốn test bắt buộc và một test bổ sung |
 | C10 | 10 | Báo cáo, log và commit cho lần chạy |
 
-Điểm tự đánh giá phần bắt buộc cần người học xác nhận sau khi tự chạy và giải thích bài. Bonus dự kiến **0/10**, gồm B1 0/3, B2 0/3 và B3 0/4. Bản này tập trung vào offline.
+Điểm tự đánh giá phần bắt buộc cần người học xác nhận sau khi tự chạy và giải thích bài.
+
+### B1 · Ngưỡng tin cậy
+
+Advanced chỉ ghi một fact khi điểm của câu đạt `PROFILE_CONFIDENCE_THRESHOLD` (mặc định 0,7). Câu khẳng định được bộ trích xuất nhận diện có điểm 1,0. Câu có dấu hiệu do dự như “có lẽ” hoặc “hình như” có điểm 0,4. Câu hỏi và câu đùa vẫn bị loại ngay khi trích xuất. Điểm này là quy tắc, phụ thuộc vào cách diễn đạt.
+
+| Ngưỡng | Sau câu “Tôi sống tại Bến Tre.” | Sau câu “Có lẽ tôi sống tại Cà Mau.” |
+|---:|---|---|
+| 0,7 | Bến Tre | Bến Tre |
+| 0,3 | Bến Tre | Cà Mau |
+
+Hai ca kiểm tra hỏi lại sau khi tạo instance mới. Ngưỡng cao bảo vệ fact đã xác nhận trước câu nói do dự, đồng thời vẫn chấp nhận lời đính chính rõ ràng “Tôi sống tại Vĩnh Long.” Một ngưỡng cao cũng có thể bỏ sót thông tin đúng được diễn đạt dè dặt. [Test bonus](../../lab/tests/student/test_bonus.py)
+
+### B2 · Quên fact theo thời gian
+
+`PROFILE_DECAY_DAYS` bật thời hạn tính theo ngày UTC cho hai trường hay thay đổi là nơi ở và nghề. Mặc định là `0` để tắt. Với giá trị dương, Advanced ghi ngày xác nhận trong chú thích Markdown và loại fact khỏi hồ sơ ở lượt đầu tiên sau khi đủ số ngày. Câu khẳng định đạt ngưỡng làm mới ngày xác nhận. Câu hỏi recall chỉ đọc. Hồ sơ cũ chưa có ngày được hưởng trọn một thời hạn kể từ lần đầu mở khi bật decay.
+
+Test dùng đồng hồ giả lập và thời hạn 7 ngày. Fact nơi ở học ngày 1 còn dùng được ngày 7, nhưng biến mất khỏi recall ở thread mới ngày 8. Nghề được xác nhận lại ngày 7 vẫn được nhớ ngày 8, tên cũng vẫn được nhớ. Đối chứng tắt decay vẫn trả về nơi ở ngày 8. Thời hạn ngắn giúp tránh mang thông tin đã cũ sang phiên mới, nhưng có thể quên địa chỉ đúng nếu lâu ngày người dùng chưa nhắc. Thread cũ vẫn có thể tham chiếu nội dung hội thoại của chính nó. [Test bonus](../../lab/tests/student/test_bonus.py)
+
+### B3 · Chế độ live
+
+Hai agent dùng `build_chat_model` từ provider đã cấu hình. Baseline gửi lịch sử của thread hiện tại. Advanced gửi thêm hồ sơ có nhãn tiếng Việt và summary, rồi cập nhật trạng thái sau khi model trả lời thành công. Test với provider giả kiểm tra `force_offline`, ngữ cảnh gửi đi, cách ly thread và trạng thái sau lỗi provider. [Log test bonus](../../lab/results/pytest-bonus.txt)
+
+Đối chứng dùng một tên giả lập. Mỗi agent nhận một lượt dạy rồi một câu hỏi ở thread mới. Lần chạy live dùng Qwen2.5 1.5B GGUF qua llama.cpp build 12532 và `langchain-openai` 1.8.5 trong môi trường Python riêng. Core vẫn chạy offline bằng môi trường chuẩn. [Log live](../../lab/results/bonus-live.txt)
+
+| Agent | Chế độ | Recall | Prompt token ước lượng | Input token do provider báo |
+|---|---|---:|---:|---:|
+| Baseline | Offline | 0,0 | 18 | — |
+| Baseline | Live | 0,0 | 72 | 105 |
+| Advanced | Offline | 1,0 | 30 | — |
+| Advanced | Live | 1,0 | 130 | 183 |
+
+Trong phép thử ban đầu, model nhỏ bỏ sót tên trong hồ sơ được đưa vào prompt dưới dạng Markdown lồng trong JSON. Sau khi rút gọn chỉ dẫn và chuyển hồ sơ sang nhãn dễ đọc, Advanced live nhớ đúng tên trong phép đối chứng. Số token trong bảng cộng cả lượt dạy và lượt hỏi. Prompt live thêm chỉ dẫn hệ thống, và số token do model báo về còn phụ thuộc tokenizer, nên hai cách đếm khác nhau. Kết quả từ một ca chỉ chứng minh luồng nhớ này có thể hoạt động. Model vẫn có thể suy đoán khi thiếu dữ kiện hoặc bỏ sót thông tin trong hồ sơ dài.
+
+Chạy local không phát sinh phí API nhưng dùng CPU, RAM và dung lượng model. Nếu chuyển sang provider tính phí, chi phí phụ thuộc vào token đầu vào và đầu ra. Provider từ xa cũng nhận hồ sơ và ngữ cảnh trong prompt, nên phép thử chỉ dùng dữ liệu giả lập. [Tài liệu llama.cpp server](https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md), [Tài liệu tích hợp LangChain](https://docs.langchain.com/oss/python/integrations/chat/openai)
+
+Để tái hiện, chạy server trong một cửa sổ PowerShell với đường dẫn tới file GGUF.
+
+```powershell
+llama-server -m "C:\duong-dan\qwen2.5-1.5b.gguf" --host 127.0.0.1 --port 18081 -c 2048 -ngl 0 --alias qwen2.5-1.5b -n 96
+```
+
+Trong cửa sổ khác, chạy các lệnh sau từ thư mục gốc repo.
+
+```powershell
+python -m venv .venv/day18-live
+.\.venv\day18-live\Scripts\python.exe -m pip install -r lab/config/requirements.txt langchain-openai==1.8.5
+$env:LLM_PROVIDER = "custom"
+$env:LLM_MODEL = "qwen2.5-1.5b"
+$env:LLM_TEMPERATURE = "0"
+$env:CUSTOM_BASE_URL = "http://127.0.0.1:18081/v1"
+$env:CUSTOM_API_KEY = "not-needed"
+$env:LAB_FORCE_OFFLINE = "0"
+$env:PROFILE_CONFIDENCE_THRESHOLD = "0.7"
+$env:PROFILE_DECAY_DAYS = "0"
+$env:LANGSMITH_TRACING = "false"
+$env:LANGCHAIN_TRACING_V2 = "false"
+.\.venv\day18-live\Scripts\python.exe -X utf8 lab/src/benchmark.py --live-demo
+```
+
+Đối chiếu kỹ thuật phần bonus · **10/10** theo các minh chứng, gồm B1 3/3, B2 3/3 và B3 4/4. Điểm chính thức do người chấm xác nhận.
 
 ## AI và tài liệu tham khảo
 
-OpenAI Codex triển khai code, viết test, chạy kiểm tra và benchmark, đồng thời soạn báo cáo dựa trên output thật. Các lần kiểm chứng kể trên do Codex chạy trong workspace. Người học cần tự kiểm chứng, giải thích quyết định thiết kế và đối chiếu mức hỗ trợ AI với quy định của lab. Tài liệu sử dụng gồm hợp đồng phép đo, hướng dẫn thực hành và helper tiếng Việt có sẵn trong repo. [Hợp đồng](../../docs/contracts.md), [Hướng dẫn](../../docs/student_guide.md), [Quy định sử dụng AI](../../docs/RULES.md)
+Tôi sử dụng OpenAI Codex để hỗ trợ thực hiện bài lab. Codex viết bản triển khai offline, các phần bonus và các test cá nhân, chạy bộ kiểm tra và benchmark, rồi soạn bản nháp báo cáo từ log thực tế. Các số liệu trong báo cáo lấy từ những lần chạy đó.
+
+Tài liệu tham khảo của bài gồm hợp đồng phép đo để xác định cách tính các chỉ số, hướng dẫn thực hành để đối chiếu từng checkpoint và mô-đun `vi_text.py` có sẵn trong repo để chuẩn hóa, tách câu tiếng Việt. [Hợp đồng phép đo](../../docs/contracts.md), [Hướng dẫn thực hành](../../docs/student_guide.md), [Mô-đun xử lý tiếng Việt](../../lab/src/vi_text.py)
